@@ -101,21 +101,27 @@ target_compile_definitions(fp_native ${FP_NATIVE_SCOPE}
     WIN32_LEAN_AND_MEAN)
 
 #  源文件是 UTF-8 无 BOM。MSVC 默认按 ANSI 代码页读，中文注释会变成语法错误。
-if(MSVC)
+#  In the core-only mode `fp_native` is an INTERFACE target: it has no sources, so PRIVATE options would not
+#  reach a compiler at all — but CMake rejects them outright. Warnings the build is judged on therefore live
+#  on the test and example targets in that mode (tests/CMakeLists.txt sets them there).
+if(FP_NATIVE_BUILD_CORE_ONLY)
+    #  Nothing to compile in the library itself.
+elseif(MSVC)
     target_compile_options(fp_native ${FP_NATIVE_SCOPE} /utf-8)
-    if(NOT FP_NATIVE_BUILD_CORE_ONLY)
-        target_compile_options(fp_native PRIVATE /W4 /permissive-)
-    endif()
+    target_compile_options(fp_native PRIVATE /W4 /permissive-)
     if(FP_NATIVE_WERROR)
         target_compile_options(fp_native PRIVATE /WX)
     endif()
 else()
-    if(NOT FP_NATIVE_BUILD_CORE_ONLY)
-        target_compile_options(fp_native PRIVATE -Wall -Wextra)
-    endif()
+    target_compile_options(fp_native PRIVATE -Wall -Wextra)
     if(FP_NATIVE_WERROR)
         target_compile_options(fp_native PRIVATE -Werror)
     endif()
+endif()
+#  The /utf-8 flag decides how MSVC reads the Chinese comments in the sources. It has to be there in every
+#  mode, including core-only (the headers carry those comments).
+if(MSVC AND FP_NATIVE_BUILD_CORE_ONLY)
+    target_compile_options(fp_native INTERFACE /utf-8)
 endif()
 
 #  系统库：d2d1 / dwrite / dwmapi / ole32 / uuid / gdi32
