@@ -6,90 +6,123 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version without the v (e.g. 0.1.0)"
+        description: "Version without the leading v (e.g. 0.1.1)"
         required: true
-        default: "0.1.0"
+        default: "0.1.1"
 
 permissions:
   contents: write
 
+# fp-native is a Windows toolkit: the library itself only builds on Windows. The release therefore makes
+# two Windows packages, one per toolchain, each with the headers, the library and the CMake package files,
+# so a consumer can `find_package(fp_native)` from it.
 jobs:
   build:
-    name: build-${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.toolchain }}
+    runs-on: windows-2022
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            artifact: fp-native-windows-x86_64
-            ext: zip
-          - os: ubuntu-24.04
-            artifact: fp-native-linux-x86_64
-            ext: tar.gz
-
+          - toolchain: msvc
+            generator: "Visual Studio 17 2022"
+            arch: x64
+            lib: fp_native.lib
+          - toolchain: mingw
+            generator: Ninja
+            arch: x86_64
+            lib: libfp_native.a
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          # A manual run has no tag yet: build the branch it was started from.
+          ref: ${{ github.event.inputs.version && github.sha || github.ref }}
 
-      - name: Install CMake + Ninja
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq cmake ninja-build
-          cmake --version
+      - name: Configure (MSVC)
+        if: matrix.toolchain == 'msvc'
+        shell: cmd
+        run: >
+          cmake -S . -B build -G "${{ matrix.generator }}" -A ${{ matrix.arch }}
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/stage"
+          -DFP_NATIVE_BUILD_TESTS=ON
+          -DFP_NATIVE_WERROR=ON
 
-      - name: Configure and build
+      - name: Configure (MinGW-w64)
+        if: matrix.toolchain == 'mingw'
+        shell: bash
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/stage"
+          -DFP_NATIVE_BUILD_TESTS=ON
+          -DFP_NATIVE_WERROR=ON
+
+      - name: Build and test
+        shell: cmd
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=stage
-          cmake --build build
-          ctest --test-dir build --output-on-failure
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
 
       - name: Install
-        run: cmake --install build --prefix stage
+        shell: cmd
+        run: cmake --install build --config Release
 
-      - name: Package (Linux)
-        if: matrix.os == 'ubuntu-24.04'
+      - name: Pack
+        shell: bash
         run: |
-          cd stage
-          tar czf ../${{ matrix.artifact }}.${{ matrix.ext }} .
-
-      - name: Package (Windows)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          Compress-Archive -Path stage\* -DestinationPath "${{ matrix.artifact }}.${{ matrix.ext }}"
+          set -euo pipefail
+          name="fp-native-${{ github.ref_name }}-windows-${{ matrix.toolchain }}-${{ matrix.arch }}"
+          mkdir -p "$name"
+          cp -r stage/include "$name/"
+          cp -r stage/lib     "$name/"
+          cp LICENSE README.md "$name/"
+          # The library file has to be there: a package without it is not a release.
+          if [ ! -f "$name/lib/${{ matrix.lib }}" ]; then
+            echo "::error::${{ matrix.lib }} is missing from the package"
+            ls -R "$name/lib"
+            exit 1
+          fi
+          (cd "$name" && 7z a "../$name.zip" . > /dev/null)
+          echo "ASSET=$name.zip" >> "$GITHUB_ENV"
+          ls -l "$name.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.${{ matrix.ext }}
+          name: release-${{ matrix.toolchain }}
+          path: "*.zip"
+          retention-days: 7
 
-  release:
+  publish:
     name: publish
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - uses: actions/download-artifact@v4
+      - name: Download the packages
+        uses: actions/download-artifact@v4
         with:
           path: dist
+          merge-multiple: true
 
       - name: Checksums
         run: |
           cd dist
-          sha256sum *.zip *.tar.gz > SHA256SUMS 2>/dev/null || true
+          sha256sum *.zip > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Create the release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', inputs.version) }}
         run: |
-          gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag || \
-          gh release upload "$TAG" dist/* --clobber
+          set -euo pipefail
+          if gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --repo "${{ github.repository }}" \
+              --title "$TAG" \
+              --generate-notes
+          fi
