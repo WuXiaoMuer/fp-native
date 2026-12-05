@@ -54,6 +54,7 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/install"
           -DFP_NATIVE_BUILD_TESTS=ON
           -DFP_NATIVE_WERROR=ON
@@ -90,15 +91,18 @@ jobs:
           int main() { return 0; }
           EOF
           if [ "${{ matrix.toolchain }}" = "mingw" ]; then
-            # MinGW: the compiler has to be named, or CMake cannot find one on the runner.
+            # MinGW: the compiler has to be named, and a single-config generator needs the build type,
+            # or the exported Release configuration has no match and CMake reports
+            # "IMPORTED_LOCATION not set for imported target".
             cmake -S . -B b -G Ninja \
                   -DCMAKE_CXX_COMPILER=g++ \
+                  -DCMAKE_BUILD_TYPE=Release \
                   -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install"
           else
             cmake -S . -B b -G "${{ matrix.generator }}" -A "${{ matrix.arch }}" \
                   -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install"
           fi
-          cmake --build b
+          cmake --build b --config Release
 
       - uses: actions/upload-artifact@v4
         with:
