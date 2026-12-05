@@ -161,6 +161,9 @@ jobs:
 
   # ------------------------------------------------------------
   #  格式
+  #
+  #  只查本仓库自己写的文件。core.h / render.* / ui.* / window.* 是从 File Pilot
+  #  搬过来的原始代码，作者手写的对齐风格是有意的，clang-format 会把它改掉。
   # ------------------------------------------------------------
   format:
     name: clang-format
@@ -172,7 +175,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang-format
-          find include src examples tests -name '*.h' -o -name '*.cpp' \
+          find examples tests -name '*.h' -o -name '*.cpp' \
             | xargs clang-format --dry-run --Werror --style=file
 
   # ------------------------------------------------------------

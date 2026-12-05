@@ -112,15 +112,15 @@ struct Color {
 namespace ease {
 inline float outCubic(float t)   { t = clampf(t, 0, 1); float u = 1 - t; return 1 - u * u * u; }
 inline float outQuint(float t)   { t = clampf(t, 0, 1); float u = 1 - t; return 1 - u * u * u * u * u; }
-inline float outExpo(float t)    { t = clampf(t, 0, 1); return t >= 1 ? 1 : 1 - std::pow(2.f, -10 * t); }
+inline float outExpo(float t)    { t = clampf(t, 0, 1); return t >= 1 ? 1 : static_cast<float>(1 - std::pow(2.f, -10 * t)); }
 inline float inOutCubic(float t) {
     t = clampf(t, 0, 1);
-    return t < 0.5f ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3) / 2;
+    return t < 0.5f ? 4 * t * t * t : static_cast<float>(1 - std::pow(-2 * t + 2, 3) / 2);
 }
 inline float outBack(float t, float s = 1.70158f) {
     t = clampf(t, 0, 1);
     float c3 = s + 1;
-    return 1 + c3 * std::pow(t - 1, 3) + s * std::pow(t - 1, 2);
+    return static_cast<float>(1 + c3 * std::pow(t - 1, 3) + s * std::pow(t - 1, 2));
 }
 } // namespace ease
 

@@ -2,7 +2,10 @@
 #include <dwmapi.h>
 #include <windowsx.h>
 
+//  MSVC 链接这些库；GCC/MinGW 由 CMake 的 target_link_libraries 处理。
+#ifdef _MSC_VER
 #pragma comment(lib, "dwmapi.lib")
+#endif
 
 // Win11 DWM 属性（旧 SDK 头里没有）
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
@@ -34,9 +37,18 @@ static const UINT_PTR kLeaveTimer = 1;
 // ------------------------------------------------------------
 bool Window::create(const wchar_t* title, int w, int h) {
     // Per-Monitor V2 DPI
+    //  SetProcessDpiAwarenessContext is looked up by name: it is missing on Windows 7 and on Server 2008,
+    //  so the app has to work without it. The cast from FARPROC goes through a union, because casting a
+    //  function pointer to another function pointer directly is a warning on GCC and an error on MSVC.
     using SetCtxFn = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
-    if (auto fn = (SetCtxFn)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext"))
-        fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    union ProcCast {
+        FARPROC generic;
+        SetCtxFn typed;
+    };
+    ProcCast proc{};
+    proc.generic = GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext");
+    if (proc.generic)
+        proc.typed(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     HINSTANCE inst = GetModuleHandleW(nullptr);
 
@@ -394,9 +406,7 @@ int Window::run() {
     MSG msg;
 
     while (!m_quit) {
-        bool gotMsg = false;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            gotMsg = true;
             if (msg.message == WM_QUIT) { m_quit = true; break; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

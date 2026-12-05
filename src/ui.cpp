@@ -69,7 +69,6 @@ void Button::paint(Painter& p, const AnimatedTheme& th, bool accentStyle) {
     if (!visible) return;
     float h = hoverA.value, pr = pressA.value, tg = toggleA.value;
 
-    Color base = accentStyle ? th[TokAccent] : th[TokText];
 
     // 背景
     Color bg = th[TokBtnHover].mulA(h);

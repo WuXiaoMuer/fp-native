@@ -69,10 +69,18 @@ endif()
 
 add_library(fp_native::fp_native ALIAS fp_native)
 
-target_include_directories(fp_native PUBLIC
+#  An INTERFACE target (the core-only mode) takes INTERFACE properties, not PUBLIC ones: CMake refuses
+#  "target_include_directories may only set INTERFACE properties on INTERFACE targets".
+if(FP_NATIVE_BUILD_CORE_ONLY)
+    set(FP_NATIVE_SCOPE INTERFACE)
+else()
+    set(FP_NATIVE_SCOPE PUBLIC)
+endif()
+
+target_include_directories(fp_native ${FP_NATIVE_SCOPE}
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_compile_features(fp_native PUBLIC cxx_std_17)
+target_compile_features(fp_native ${FP_NATIVE_SCOPE} cxx_std_17)
 
 # ------------------------------------------------------------
 #  可移植性宏（三条都是实测踩出来的硬前提，缺一个就编不过）
@@ -86,7 +94,7 @@ target_compile_features(fp_native PUBLIC cxx_std_17)
 #  WIN32_LEAN_AND_MEAN
 #      少拉一堆用不到的 Win32 头。
 # ------------------------------------------------------------
-target_compile_definitions(fp_native PUBLIC
+target_compile_definitions(fp_native ${FP_NATIVE_SCOPE}
     UNICODE
     _UNICODE
     NOMINMAX
@@ -94,13 +102,17 @@ target_compile_definitions(fp_native PUBLIC
 
 #  源文件是 UTF-8 无 BOM。MSVC 默认按 ANSI 代码页读，中文注释会变成语法错误。
 if(MSVC)
-    target_compile_options(fp_native PUBLIC /utf-8)
-    target_compile_options(fp_native PRIVATE /W4 /permissive-)
+    target_compile_options(fp_native ${FP_NATIVE_SCOPE} /utf-8)
+    if(NOT FP_NATIVE_BUILD_CORE_ONLY)
+        target_compile_options(fp_native PRIVATE /W4 /permissive-)
+    endif()
     if(FP_NATIVE_WERROR)
         target_compile_options(fp_native PRIVATE /WX)
     endif()
 else()
-    target_compile_options(fp_native PRIVATE -Wall -Wextra)
+    if(NOT FP_NATIVE_BUILD_CORE_ONLY)
+        target_compile_options(fp_native PRIVATE -Wall -Wextra)
+    endif()
     if(FP_NATIVE_WERROR)
         target_compile_options(fp_native PRIVATE -Werror)
     endif()

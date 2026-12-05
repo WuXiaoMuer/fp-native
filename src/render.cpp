@@ -3,8 +3,11 @@
 #include <dwrite.h>
 #include <map>
 
+//  MSVC 链接这些库；GCC/MinGW 由 CMake 的 target_link_libraries 处理。
+#ifdef _MSC_VER
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
+#endif
 
 namespace fp {
 
@@ -84,7 +87,7 @@ bool Painter::begin() {
 void Painter::end() {
     if (!m_rt || !m_inFrame) return;
     HRESULT hr = m_rt->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) {
+    if (hr == static_cast<HRESULT>(D2DERR_RECREATE_TARGET)) {
         HWND hwnd = m_rt->GetHwnd();
         float dpi = m_dpi;
         shutdown();
