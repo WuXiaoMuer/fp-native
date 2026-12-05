@@ -131,10 +131,17 @@ endif()
 
 set_target_properties(fp_native PROPERTIES
     OUTPUT_NAME fp_native
-    VERSION     ${PROJECT_VERSION}
-    SOVERSION   ${PROJECT_VERSION_MAJOR}
     DEBUG_POSTFIX d
 )
+
+#  VERSION/SOVERSION only mean something for a shared library. On a static one some generators emit an
+#  exported target without IMPORTED_LOCATION, and the downstream find_package() then fails at configure time
+#  ("IMPORTED_LOCATION not set for imported target").
+if(FP_NATIVE_BUILD_SHARED)
+    set_target_properties(fp_native PROPERTIES
+        VERSION   ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+endif()
 
 # ============================================================
 #  安装与导出

@@ -127,9 +127,8 @@ static void test_clock_clamps_long_frames() {
     c.tick(110.0); // 10 秒的断帧
     // elapsed is a double; near() takes floats, so the cast is explicit (MSVC C4244 under /WX).
     CHECK(near(static_cast<float>(c.dt), 0.1f), "dt is clamped to 0.1s");
-    CHECK(
-        near(static_cast<float>(c.elapsed), 0.1f),
-        "elapsed accumulates the clamped dt, not the raw gap");
+    CHECK(near(static_cast<float>(c.elapsed), 0.1f),
+          "elapsed accumulates the clamped dt, not the raw gap");
 }
 
 int main() {
