@@ -1,0 +1,27 @@
+# 构建产物
+build/
+build-*/
+stage/
+out/
+*.obj
+*.o
+*.exe
+*.dll
+*.lib
+*.a
+*.pdb
+*.ilk
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+CMakeLists.txt.user
+CMakeSettings.json
+
+# 打包
+dist/
+*.zip
+*.tar.gz
+SHA256SUMS

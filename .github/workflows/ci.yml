@@ -1,0 +1,201 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
+jobs:
+  # ------------------------------------------------------------
+  #  Windows：完整库（MSVC + MinGW-w64）
+  #  用户本地用的是 MinGW，CI 必须保证它一直能编。
+  # ------------------------------------------------------------
+  windows:
+    name: windows-${{ matrix.toolchain }}
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - toolchain: msvc
+            generator: "Visual Studio 17 2022"
+            arch: x64
+          - toolchain: mingw
+            generator: Ninja
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (MSVC)
+        if: matrix.toolchain == 'msvc'
+        shell: cmd
+        run: >
+          cmake -S . -B build -G "${{ matrix.generator }}" -A ${{ matrix.arch }}
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/install"
+          -DFP_NATIVE_BUILD_TESTS=ON
+          -DFP_NATIVE_WERROR=ON
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: Configure (MinGW-w64)
+        if: matrix.toolchain == 'mingw'
+        shell: bash
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/install"
+          -DFP_NATIVE_BUILD_TESTS=ON
+          -DFP_NATIVE_WERROR=ON
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: Build
+        shell: cmd
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        shell: cmd
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Install
+        shell: cmd
+        run: cmake --install build --config Release
+
+      - name: Verify the installed package is consumable
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p consumer && cd consumer
+          cat > CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(consumer CXX)
+          find_package(fp_native REQUIRED)
+          add_executable(consumer main.cpp)
+          target_link_libraries(consumer PRIVATE fp_native::fp_native)
+          EOF
+          cat > main.cpp <<'EOF'
+          #include <fp/ui.h>
+          #include <fp/window.h>
+          int main() { return 0; }
+          EOF
+          cmake -S . -B b -G "${{ matrix.generator }}" -A "${{ matrix.arch }}" \
+                -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install"
+          cmake --build b --config Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fp-native-${{ matrix.toolchain }}-windows
+          path: |
+            build/**/*.lib
+            build/**/*.dll
+            build/**/*.a
+            install/**
+          retention-days: 7
+
+  # ------------------------------------------------------------
+  #  可移植的 core 层：Linux GCC/Clang + macOS AppleClang
+  #  （整库是 Win32-only；core.h 是唯一的可移植单元）
+  # ------------------------------------------------------------
+  portable:
+    name: core-${{ matrix.os }}-${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            cc: gcc
+          - os: ubuntu-24.04
+            cc: clang
+          - os: macos-latest
+            cc: clang
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install CMake (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake ninja-build
+
+      - name: Configure and build the core
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_C_COMPILER=${{ matrix.cc }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.cc == 'gcc' && 'g++' || 'clang++' }}
+          -DFP_NATIVE_BUILD_CORE_ONLY=ON
+          -DFP_NATIVE_BUILD_TESTS=ON
+          -DFP_NATIVE_INSTALL=OFF
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  # ------------------------------------------------------------
+  #  core.h 必须保持零平台依赖
+  # ------------------------------------------------------------
+  guard-portability:
+    name: core.h stays platform-free
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: No platform header in core.h
+        run: |
+          set -euo pipefail
+          if grep -nE '#\s*include\s*<(windows|winsock|direct2d|dwrite|dwmapi)\.h>' include/fp/core.h; then
+            echo "::error::core.h acquired a platform dependency"
+            exit 1
+          fi
+          echo "core.h is platform-free"
+
+  # ------------------------------------------------------------
+  #  格式
+  # ------------------------------------------------------------
+  format:
+    name: clang-format
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-format
+          find include src examples tests -name '*.h' -o -name '*.cpp' \
+            | xargs clang-format --dry-run --Werror --style=file
+
+  # ------------------------------------------------------------
+  #  静态分析
+  # ------------------------------------------------------------
+  analyze:
+    name: clang-tidy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-tidy
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-tidy
+      - name: Configure the compile database
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_CXX_COMPILER=clang++
+          -DFP_NATIVE_BUILD_CORE_ONLY=ON
+          -DFP_NATIVE_INSTALL=OFF
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Run clang-tidy
+        run: |
+          set -euo pipefail
+          clang-tidy -p build include/fp/core.h
