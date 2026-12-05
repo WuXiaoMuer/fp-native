@@ -79,6 +79,7 @@ jobs:
           cat > CMakeLists.txt <<'EOF'
           cmake_minimum_required(VERSION 3.20)
           project(consumer CXX)
+          set(CMAKE_CXX_STANDARD 17)
           find_package(fp_native REQUIRED)
           add_executable(consumer main.cpp)
           target_link_libraries(consumer PRIVATE fp_native::fp_native)
@@ -88,9 +89,16 @@ jobs:
           #include <fp/window.h>
           int main() { return 0; }
           EOF
-          cmake -S . -B b -G "${{ matrix.generator }}" -A "${{ matrix.arch }}" \
-                -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install"
-          cmake --build b --config Release
+          if [ "${{ matrix.toolchain }}" = "mingw" ]; then
+            # MinGW: the compiler has to be named, or CMake cannot find one on the runner.
+            cmake -S . -B b -G Ninja \
+                  -DCMAKE_CXX_COMPILER=g++ \
+                  -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install"
+          else
+            cmake -S . -B b -G "${{ matrix.generator }}" -A "${{ matrix.arch }}" \
+                  -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install"
+          fi
+          cmake --build b
 
       - uses: actions/upload-artifact@v4
         with:
@@ -129,7 +137,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq cmake ninja-build
 
-      - name: Configure and build the core
+      - name: Configure the core
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_C_COMPILER=${{ matrix.cc }}
@@ -137,6 +145,10 @@ jobs:
           -DFP_NATIVE_BUILD_CORE_ONLY=ON
           -DFP_NATIVE_BUILD_TESTS=ON
           -DFP_NATIVE_INSTALL=OFF
+          -DFP_NATIVE_WERROR=ON
+
+      - name: Build the core
+        run: cmake --build build --parallel
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
